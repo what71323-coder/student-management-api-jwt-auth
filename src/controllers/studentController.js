@@ -1,6 +1,8 @@
-const students = require("../data/students");
 
-// Reusable success response
+const mongoose = require("mongoose");
+const Student = require("../models/Student");
+
+// Success response
 const successResponse = (res, statusCode, message, data) => {
     return res.status(statusCode).json({
         success: true,
@@ -9,12 +11,35 @@ const successResponse = (res, statusCode, message, data) => {
     });
 };
 
-// Reusable error response
+// Error response
 const errorResponse = (res, statusCode, message) => {
     return res.status(statusCode).json({
         success: false,
         message
     });
+};
+
+// Handle MongoDB errors
+const handleError = (res, error) => {
+    console.error(error);
+
+    if (error.code === 11000) {
+        return errorResponse(res, 409, "Email already exists");
+    }
+
+    if (error.name === "ValidationError") {
+        const message = Object.values(error.errors)
+            .map(err => err.message)
+            .join(", ");
+
+        return errorResponse(res, 400, message);
+    }
+
+    if (error.name === "CastError") {
+        return errorResponse(res, 400, "Invalid student ID");
+    }
+
+    return errorResponse(res, 500, "Internal server error");
 };
 
 // Validate student data
@@ -25,7 +50,8 @@ const validateStudent = (body) => {
         typeof name !== "string" || !name.trim() ||
         typeof email !== "string" || !email.trim() ||
         typeof course !== "string" || !course.trim() ||
-        enrollmentYear === undefined || enrollmentYear === null ||
+        enrollmentYear === undefined ||
+        enrollmentYear === null ||
         String(enrollmentYear).trim() === ""
     ) {
         return "All fields are required";
@@ -46,9 +72,14 @@ const validateStudent = (body) => {
     return null;
 };
 
+// Validate MongoDB ObjectId
+const validateId = (id) => mongoose.isValidObjectId(id);
+
 // GET all students
-const getAllStudents = (req, res, next) => {
+const getAllStudents = async (req, res) => {
     try {
+        const students = await Student.find();
+
         return successResponse(
             res,
             200,
@@ -56,20 +87,20 @@ const getAllStudents = (req, res, next) => {
             students
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // GET student by ID
-const getStudentById = (req, res, next) => {
+const getStudentById = async (req, res) => {
     try {
-        const id = Number(req.params.id);
+        const id = req.params.id;
 
-        if (!Number.isInteger(id) || id < 1) {
+        if (!validateId(id)) {
             return errorResponse(res, 400, "Invalid student ID");
         }
 
-        const student = students.find(s => s.id === id);
+        const student = await Student.findById(id);
 
         if (!student) {
             return errorResponse(res, 404, "Student not found");
@@ -77,12 +108,12 @@ const getStudentById = (req, res, next) => {
 
         return successResponse(res, 200, "Student found", student);
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // POST create student
-const createStudent = (req, res, next) => {
+const createStudent = async (req, res) => {
     try {
         const validationError = validateStudent(req.body);
 
@@ -90,44 +121,31 @@ const createStudent = (req, res, next) => {
             return errorResponse(res, 400, validationError);
         }
 
-        const newId = students.length
-            ? Math.max(...students.map(s => s.id)) + 1
-            : 1;
-
-        const newStudent = {
-            id: newId,
+        const student = await Student.create({
             name: req.body.name.trim(),
             email: req.body.email.trim(),
             course: req.body.course.trim(),
             enrollmentYear: Number(req.body.enrollmentYear)
-        };
-
-        students.push(newStudent);
+        });
 
         return successResponse(
             res,
             201,
             "Student created successfully",
-            newStudent
+            student
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // PUT update student
-const updateStudent = (req, res, next) => {
+const updateStudent = async (req, res) => {
     try {
-        const id = Number(req.params.id);
+        const id = req.params.id;
 
-        if (!Number.isInteger(id) || id < 1) {
+        if (!validateId(id)) {
             return errorResponse(res, 400, "Invalid student ID");
-        }
-
-        const student = students.find(s => s.id === id);
-
-        if (!student) {
-            return errorResponse(res, 404, "Student not found");
         }
 
         const validationError = validateStudent(req.body);
@@ -136,10 +154,23 @@ const updateStudent = (req, res, next) => {
             return errorResponse(res, 400, validationError);
         }
 
-        student.name = req.body.name.trim();
-        student.email = req.body.email.trim();
-        student.course = req.body.course.trim();
-        student.enrollmentYear = Number(req.body.enrollmentYear);
+        const student = await Student.findByIdAndUpdate(
+            id,
+            {
+                name: req.body.name.trim(),
+                email: req.body.email.trim(),
+                course: req.body.course.trim(),
+                enrollmentYear: Number(req.body.enrollmentYear)
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!student) {
+            return errorResponse(res, 404, "Student not found");
+        }
 
         return successResponse(
             res,
@@ -148,74 +179,82 @@ const updateStudent = (req, res, next) => {
             student
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // DELETE student
-const deleteStudent = (req, res, next) => {
+const deleteStudent = async (req, res) => {
     try {
-        const id = Number(req.params.id);
+        const id = req.params.id;
 
-        if (!Number.isInteger(id) || id < 1) {
+        if (!validateId(id)) {
             return errorResponse(res, 400, "Invalid student ID");
         }
 
-        const index = students.findIndex(s => s.id === id);
+        const student = await Student.findByIdAndDelete(id);
 
-        if (index === -1) {
+        if (!student) {
             return errorResponse(res, 404, "Student not found");
         }
-
-        const deletedStudent = students.splice(index, 1)[0];
 
         return successResponse(
             res,
             200,
             "Student deleted successfully",
-            deletedStudent
+            student
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // SEARCH students by name or course
-const searchStudents = (req, res, next) => {
+const searchStudents = async (req, res) => {
     try {
-        const query = (req.query.q || "").trim().toLowerCase();
+        const query = (req.query.q || "").trim();
 
         if (!query) {
-            return errorResponse(res, 400, "Search query is required. Use ?q=value");
+            return errorResponse(
+                res,
+                400,
+                "Search query is required. Use ?q=value"
+            );
         }
 
-        const results = students.filter(student =>
-            student.name.toLowerCase().includes(query) ||
-            student.course.toLowerCase().includes(query)
-        );
+        const safeQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+        const students = await Student.find({
+            $or: [
+                { name: { $regex: safeQuery, $options: "i" } },
+                { course: { $regex: safeQuery, $options: "i" } }
+            ]
+        });
 
         return successResponse(
             res,
             200,
             "Search completed successfully",
-            results
+            students
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
 // GET total student count
-const getStudentCount = (req, res, next) => {
+const getStudentCount = async (req, res) => {
     try {
+        const totalStudents = await Student.countDocuments();
+
         return successResponse(
             res,
             200,
             "Student count retrieved successfully",
-            { totalStudents: students.length }
+            { totalStudents }
         );
     } catch (error) {
-        next(error);
+        return handleError(res, error);
     }
 };
 
