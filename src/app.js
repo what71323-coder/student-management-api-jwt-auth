@@ -1,16 +1,14 @@
 const express = require("express");
 const studentRoutes = require("./routes/studentRoutes");
+const authRoutes = require("./routes/authRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 const logger = require("./middleware/logger");
 
 const app = express();
 
-// JSON body parser
 app.use(express.json());
-
-// Request logger
 app.use(logger);
 
-// Root route
 app.get("/", (req, res) => {
     res.status(200).json({
         success: true,
@@ -18,7 +16,6 @@ app.get("/", (req, res) => {
     });
 });
 
-// Health check
 app.get("/api/health", (req, res) => {
     res.status(200).json({
         success: true,
@@ -27,10 +24,10 @@ app.get("/api/health", (req, res) => {
     });
 });
 
-// Student routes
+app.use("/api/auth", authRoutes);
 app.use("/api/students", studentRoutes);
+app.use("/api/admin", adminRoutes);
 
-// 404 route
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -38,7 +35,6 @@ app.use((req, res) => {
     });
 });
 
-// Global error handler
 app.use((err, req, res, next) => {
     console.error(err.message);
 

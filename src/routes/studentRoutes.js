@@ -1,6 +1,7 @@
 const express = require("express");
-
 const router = express.Router();
+
+const authenticate = require("../middleware/authMiddleware");
 
 const {
     getAllStudents,
@@ -11,6 +12,9 @@ const {
     searchStudents,
     getStudentCount
 } = require("../controllers/studentController");
+
+// All student endpoints require a valid JWT.
+router.use(authenticate);
 
 // Specific routes before /:id
 router.get("/search", searchStudents);
